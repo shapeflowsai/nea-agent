@@ -4,6 +4,16 @@ Qué cambia en cada versión de Nea y qué hacer al actualizar. Cada tag
 `vX.Y.Z` publica la imagen `ghcr.io/kevinrivm/nea-agent:X.Y.Z` (README,
 «Instalar»).
 
+## Sin publicar
+
+### Arreglado
+
+- **Con OpenAI directo, Nea vuelve a contestar.** Cada llamada llevaba
+  `provider`, un campo de OpenRouter que OpenAI rechaza con 400, y toda
+  conversación terminaba en una persona. Cuando el host es el de OpenAI ya no
+  se mandan `provider` ni `reasoning`. Con OpenRouter, por el CRM o con
+  cualquier otro host, `data_collection: deny` sigue en cada llamada.
+
 ## 2.1.0 — 2026-12-22
 
 El sector del negocio y dos meses de mejoras en cómo contesta Nea. Lo que se
