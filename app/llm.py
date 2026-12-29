@@ -36,7 +36,21 @@ logger = logging.getLogger("nea.llm")
 #
 # El equipo de seguridad de Google pidio por escrito (14 sept 2026, expediente
 # de la app OAuth) los flags que impiden el entrenamiento. Esto es ese flag.
+#
+# Unica excepcion: OpenAI directo (`_es_openai_directo`). `provider` es un campo
+# de OpenRouter; OpenAI no enruta a terceros y contesta 400 "Unrecognized
+# request argument supplied: provider" a TODA llamada que lo lleve. Se decide
+# por el host al que se llama, nunca por lo que diga un error: con OpenRouter,
+# con el CRM o con cualquier host que no se reconozca, el candado viaja siempre.
 SIN_ENTRENAMIENTO: dict[str, Any] = {"data_collection": "deny"}
+
+HOST_DE_OPENAI = "api.openai.com"
+
+
+def _es_openai_directo(host: str) -> bool:
+    """¿Se llama a OpenAI sin intermediario? Incluye sus hosts regionales."""
+    host = host.lower()
+    return host == HOST_DE_OPENAI or host.endswith("." + HOST_DE_OPENAI)
 
 
 class LlmExhausted(Exception):
@@ -152,6 +166,9 @@ class OpenAiLlm:
         self._reasoning_effort = reasoning_effort.strip()
         self._provider_sort = provider_sort.strip()
         self._extras_ok = True
+        # Se mira la URL que resolvio el SDK y no `base_url`: sin ella el SDK
+        # va a OpenAI, y tambien se puede escribir la de OpenAI a mano.
+        self._openai_directo = _es_openai_directo(self._client.base_url.host)
         # Con proveedor propio (OpenRouter y compañía) no hay endpoint de
         # transcripción: el audio se manda DENTRO del chat, a un modelo que
         # sepa oír. Se decide aquí y no en cada llamada para que el camino sea
@@ -221,7 +238,7 @@ class OpenAiLlm:
             try:
                 resp = await self._client.chat.completions.create(
                     model=self._transcribe_model,
-                    extra_body={"provider": dict(SIN_ENTRENAMIENTO)},
+                    extra_body=self._candado(),
                     messages=[
                         {
                             "role": "user",
@@ -312,11 +329,17 @@ class OpenAiLlm:
                 await asyncio.sleep(1.0)
         raise LlmExhausted(str(last_error))
 
+    def _candado(self) -> dict[str, Any]:
+        """`provider.data_collection`, salvo con OpenAI directo."""
+        if self._openai_directo:
+            return {}
+        return {"provider": dict(SIN_ENTRENAMIENTO)}
+
     def _extras(self) -> dict[str, Any]:
         """Los ajustes que no son del contrato de OpenAI.
 
-        Van por `extra_body` a proposito: OpenRouter los entiende y un
-        proveedor que no, los ignora en vez de fallar.
+        Van por `extra_body` a proposito: son de OpenRouter. Con OpenAI
+        directo no viaja ninguno, porque rechaza la llamada entera.
 
         `provider.data_collection` NO es uno de estos ajustes aunque viaje en
         el mismo sitio: sigue puesto aunque `_extras_ok` este apagado. Ver
@@ -327,8 +350,8 @@ class OpenAiLlm:
         SIGUE generando - medido en una tienda el 8-sep: 650 tokens y 19.7 s de
         mediana contra 67 y 7.7 s con "minimal". Que nadie lo "mejore".
         """
-        extra: dict[str, Any] = {"provider": dict(SIN_ENTRENAMIENTO)}
-        if not self._extras_ok:
+        extra = self._candado()
+        if self._openai_directo or not self._extras_ok:
             return extra
         if self._reasoning_effort:
             extra["reasoning"] = {"effort": self._reasoning_effort}
