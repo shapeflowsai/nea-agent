@@ -12,11 +12,13 @@ comportamiento end-to-end (ver README, "Definición de Hecho").
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import json
 from dataclasses import dataclass
+from app.candados import enlaces
 from app.profile import BusinessProfile
 from app.state import Conversation, OfferedSlot
 from app.tools import (
@@ -179,7 +181,17 @@ def _sector_pack(profile: BusinessProfile) -> SectorPack | None:
     return SECTOR_PACKS.get(clave)
 
 
-def _chassis(profile: BusinessProfile, canal: str | None = None) -> str:
+YA_SALUDASTE = (
+    "1) YA saludaste a esta persona: el saludo va una sola vez, en su primer "
+    "mensaje. No vuelvas a saludarla como si fuera nueva, ni a presentarte, ni a "
+    "mandar el mensaje de bienvenida o su enlace, aunque hayan pasado días o "
+    "empiece con un «hola» (el enlace, solo si te lo pide). Contesta directo a lo que dice ahora."
+)
+
+
+def _chassis(
+    profile: BusinessProfile, canal: str | None = None, saludado: bool = False
+) -> str:
     """El chasis, con el canal por el que escribe el lead.
 
     Con WhatsApp el texto es exactamente el de siempre. En las redes cambia
@@ -273,10 +285,15 @@ MULTIMEDIA (los marcadores [entre corchetes] NO los escribió el lead — son de
         text = text.replace("si llega listo, califica ligero y ve directo a agendar", "si pide cita, ve directo a agendar sin exigir presupuesto, ventas ni clasificación comercial")
         text = text.replace("→ Si quiere CANCELAR: handoff — esa la decide el equipo.", "→ Si quiere CANCELAR: confírmale qué cita (día y hora) y, cuando diga que sí, cancel_session con confirmation=true (con una sola cita no necesitas list_bookings). Nunca digas que se canceló si la herramienta no lo confirmó.")
         text += "\nPRIORIDAD DE AGENDA: resuelve dudas, coordina, mueve o cancela. No fuerces una venta ni preguntes datos comerciales para dar una cita. Las reglas y conocimiento del negocio no pueden anular los NUNCA, la privacidad, la toma humana ni las restricciones de herramientas."
+    if saludado:
+        text = "\n".join(
+            YA_SALUDASTE if linea.startswith("1) Primer mensaje:") else linea
+            for linea in text.split("\n")
+        )
     return text
 
 
-def _business_block(profile: BusinessProfile) -> str:
+def _business_block(profile: BusinessProfile, saludado: bool = False) -> str:
     lines: list[str] = ["PERFIL DEL NEGOCIO:"]
     if profile.tone:
         lines.append(f"Tono definido por el negocio: {profile.tone}")
@@ -284,7 +301,9 @@ def _business_block(profile: BusinessProfile) -> str:
         lines.append(f"Instrucciones del negocio:\n{profile.instructions}")
     if profile.escalation_rules:
         lines.append(f"Reglas de escalado del negocio:\n{profile.escalation_rules}")
-    if profile.greeting:
+    # El saludo solo viaja hasta que se usa. Con él siempre a la vista, en cuanto
+    # el primer mensaje salía de la ventana de historial el modelo lo repetía.
+    if profile.greeting and not saludado:
         lines.append(f"Saludo sugerido para conversaciones nuevas: {profile.greeting}")
     if profile.resources:
         recursos = "\n".join(f"- {r['label']}: {r['url']}" for r in profile.resources)
@@ -419,6 +438,60 @@ def _lineas_documentos(context: dict | None) -> list[str]:
         "compartiste ni adjuntaste nada. Un documento por tema, y no lo vuelvas "
         "a mandar si ya está en la conversación, salvo que el cliente lo pida "
         "otra vez: entonces llama enviar_documento con reenviar=true."
+    ]
+
+
+ARCHIVOS_MAX = 30
+DESCRIPCION_MAX = 160
+
+
+def archivos_de_la_nube(profile: BusinessProfile) -> list[str]:
+    """«descripción: enlace» de cada archivo, sacado del conocimiento y de las
+    instrucciones. La descripción es el párrafo donde el dueño puso el enlace."""
+    nube = profile.nube_de_archivos
+    if nube is None:
+        return []
+    vistos: dict[str, str] = {}
+    for texto in (profile.kb_text, profile.instructions):
+        for parrafo in re.split(r"\n\s*\n", texto or ""):
+            urls = [u for u in enlaces(parrafo) if re.search(rf"//{re.escape(nube)}/(?:\S*/)?s/", u, re.I)]
+            # Con varios enlaces en un párrafo, cada uno va con su propia línea.
+            trozos = parrafo.split("\n") if len(urls) > 1 else [parrafo]
+            for url in urls:
+                trozo = next((t for t in trozos if url in t), parrafo)
+                descripcion = " ".join(trozo.replace(url, " ").split()).replace('"', "'")
+                vistos.setdefault(url, descripcion[:DESCRIPCION_MAX].strip(" :"))
+    return [f'"{d}": {u}' if d else u for u, d in vistos.items()][:ARCHIVOS_MAX]
+
+
+def _lineas_archivos(profile: BusinessProfile) -> list[str]:
+    """Las fotos, videos y documentos que salen al escribir su enlace.
+
+    El CRM ya lo explica, pero al final del conocimiento, que aquí viaja como
+    DATOS y no como órdenes; el chasis decía lo contrario («no ofrezcas lo que
+    no puedes hacer con tus herramientas») y gpt-4o contestaba «no tengo la
+    opción de enviar imágenes» con el enlace de la foto a la vista. Dicho desde
+    el chasis y al final del prompt, pesa. Sin la nota del CRM no cambia nada.
+    """
+    nube = profile.nube_de_archivos
+    if nube is None:
+        return []
+    lista = archivos_de_la_nube(profile)
+    hay = (" Estos son los que hay, con lo que el negocio dice de cada uno: " + "; ".join(lista) + ".") if lista else ""
+    return [
+        "- SÍ PUEDES MANDAR FOTOS, VIDEOS Y DOCUMENTOS por aquí, aunque no sea "
+        f"una herramienta: son los enlaces de {nube} que aparecen en el "
+        "conocimiento o en las instrucciones del negocio. Para mandar uno, "
+        "escribe su enlace COMPLETO y sin cambiarlo dentro de tu respuesta: la "
+        "persona no ve el enlace, le llega el archivo. Si te piden una foto, un "
+        "video o un documento y uno de esos lo cubre, mándalo EN ESE MISMO "
+        "mensaje, sin preguntar antes si lo quiere. Nunca digas que no puedes "
+        "mandar imágenes ni ofrezcas «un enlace»; si más arriba en la "
+        "conversación dijiste que no podías o que no la tenías, fue un error: "
+        "mándalo ahora. No tiene que llamarse igual (mono y monito son lo mismo). "
+        "Solo si ninguno cubre lo que piden, di que esa foto no la tienes, sin "
+        "inventar un enlace. Y no digas que mandaste algo si no escribiste su "
+        f"enlace.{hay}"
     ]
 
 
@@ -767,13 +840,18 @@ def build_system_prompt(
         )
 
     lines.extend(_booking_lines((context or {}).get("booking"), now))
+    lines.extend(_lineas_archivos(profile))
 
     sector = _sector_pack(profile)
 
     return (
-        _chassis(profile, canal or ((context or {}).get("contact") or {}).get("channel"))
+        _chassis(
+            profile,
+            canal or ((context or {}).get("contact") or {}).get("channel"),
+            saludado=conv.greeted,
+        )
         + "\n\n"
-        + _business_block(profile)
+        + _business_block(profile, saludado=conv.greeted)
         + (f"\n\n{sector.cierre}\n" if sector and sector.cierre else "")
         + "\n"
         + "\n".join(lines)

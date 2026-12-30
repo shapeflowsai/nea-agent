@@ -13,6 +13,21 @@ Qué cambia en cada versión de Nea y qué hacer al actualizar. Cada tag
   conversación terminaba en una persona. Cuando el host es el de OpenAI ya no
   se mandan `provider` ni `reasoning`. Con OpenRouter, por el CRM o con
   cualquier otro host, `data_collection: deny` sigue en cada llamada.
+- **El saludo sale una sola vez por persona.** El saludo del perfil iba en las
+  instrucciones de todos los turnos, y cuando el primer mensaje salía de la
+  ventana de historial Nea volvía a saludar. Ahora solo va hasta que se usa, y
+  si el modelo lo repite se le pide otra respuesta. Reiniciar o eliminar la
+  conversación en el CRM lo vuelve a activar.
+- **Nea ya no dice que no puede mandar fotos cuando sí puede.** Si el CRM
+  convierte los enlaces de tu nube en archivos (`NEXTCLOUD_URL`), lo avisa en
+  el conocimiento, pero Nea lo leía como un dato más y contestaba «no tengo la
+  opción de enviar imágenes». Ahora es una regla suya, y si aun así lo niega, o
+  dice «aquí tienes la foto» sin su enlace, se le pide otra respuesta. Sin ese
+  aviso del CRM no cambia nada.
+- **Los enlaces del conocimiento ya no se borran por «inventados».** Un enlace
+  al final de una línea del conocimiento no se reconocía como propio: Nea se
+  corregía a sí misma y lo quitaba de la respuesta, así que la foto no salía. Y si
+  contesta «no tengo esa foto», primero se le enseña la lista de las que hay.
 
 ## 2.1.0 — 2026-12-22
 
