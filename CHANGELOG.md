@@ -13,6 +13,11 @@ Qué cambia en cada versión de Nea y qué hacer al actualizar. Cada tag
   conversación terminaba en una persona. Cuando el host es el de OpenAI ya no
   se mandan `provider` ni `reasoning`. Con OpenRouter, por el CRM o con
   cualquier otro host, `data_collection: deny` sigue en cada llamada.
+- **El saludo sale una sola vez por persona.** El saludo del perfil iba en las
+  instrucciones de todos los turnos, y cuando el primer mensaje salía de la
+  ventana de historial Nea volvía a saludar. Ahora solo va hasta que se usa, y
+  si el modelo lo repite se le pide otra respuesta. Reiniciar o eliminar la
+  conversación en el CRM lo vuelve a activar.
 
 ## 2.1.0 — 2026-12-22
 
