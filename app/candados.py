@@ -236,6 +236,18 @@ def niega_archivos(texto: str | None) -> bool:
 
 
 _FOTO = r"(?:fotos?|fotografias?|imagen(?:es)?|videos?)"
+_NO_TENGO_FOTO = re.compile(
+    rf"\bno\s+(?:(?:lo|la|los|las)\s+)?(?:tengo|tenemos|cuento con|contamos con|dispongo de|encuentro|hay)\s+(?:\w+\s+){{0,3}}{_FOTO}\b"
+    rf"|\b{_FOTO}\b[^.!?]{{0,40}}\bno\s+l[oa]s?\s+(?:tengo|tenemos|encuentro)\b"
+)
+
+
+def dice_no_tener_foto(texto: str | None) -> bool:
+    """«No tengo la foto del mono»: puede ser cierto o no. Quien llama le enseña
+    al modelo la lista de archivos para que lo confirme."""
+    return bool(texto) and any(_NO_TENGO_FOTO.search(o) for o in _oraciones(_plano(texto)))
+
+
 _ENVIO_DE_FOTO = tuple(
     re.compile(p)
     for p in (

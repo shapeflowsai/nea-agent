@@ -12,11 +12,13 @@ comportamiento end-to-end (ver README, "Definición de Hecho").
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import json
 from dataclasses import dataclass
+from app.candados import enlaces
 from app.profile import BusinessProfile
 from app.state import Conversation, OfferedSlot
 from app.tools import (
@@ -439,6 +441,29 @@ def _lineas_documentos(context: dict | None) -> list[str]:
     ]
 
 
+ARCHIVOS_MAX = 30
+DESCRIPCION_MAX = 160
+
+
+def archivos_de_la_nube(profile: BusinessProfile) -> list[str]:
+    """«descripción: enlace» de cada archivo, sacado del conocimiento y de las
+    instrucciones. La descripción es el párrafo donde el dueño puso el enlace."""
+    nube = profile.nube_de_archivos
+    if nube is None:
+        return []
+    vistos: dict[str, str] = {}
+    for texto in (profile.kb_text, profile.instructions):
+        for parrafo in re.split(r"\n\s*\n", texto or ""):
+            urls = [u for u in enlaces(parrafo) if re.search(rf"//{re.escape(nube)}/(?:\S*/)?s/", u, re.I)]
+            # Con varios enlaces en un párrafo, cada uno va con su propia línea.
+            trozos = parrafo.split("\n") if len(urls) > 1 else [parrafo]
+            for url in urls:
+                trozo = next((t for t in trozos if url in t), parrafo)
+                descripcion = " ".join(trozo.replace(url, " ").split()).replace('"', "'")
+                vistos.setdefault(url, descripcion[:DESCRIPCION_MAX].strip(" :"))
+    return [f'"{d}": {u}' if d else u for u, d in vistos.items()][:ARCHIVOS_MAX]
+
+
 def _lineas_archivos(profile: BusinessProfile) -> list[str]:
     """Las fotos, videos y documentos que salen al escribir su enlace.
 
@@ -451,6 +476,8 @@ def _lineas_archivos(profile: BusinessProfile) -> list[str]:
     nube = profile.nube_de_archivos
     if nube is None:
         return []
+    lista = archivos_de_la_nube(profile)
+    hay = (" Estos son los que hay, con lo que el negocio dice de cada uno: " + "; ".join(lista) + ".") if lista else ""
     return [
         "- SÍ PUEDES MANDAR FOTOS, VIDEOS Y DOCUMENTOS por aquí, aunque no sea "
         f"una herramienta: son los enlaces de {nube} que aparecen en el "
@@ -460,9 +487,11 @@ def _lineas_archivos(profile: BusinessProfile) -> list[str]:
         "video o un documento y uno de esos lo cubre, mándalo EN ESE MISMO "
         "mensaje, sin preguntar antes si lo quiere. Nunca digas que no puedes "
         "mandar imágenes ni ofrezcas «un enlace»; si más arriba en la "
-        "conversación dijiste que no podías, fue un error: mándalo ahora. Si "
-        "ninguno cubre lo que piden, di que esa foto no la tienes, sin inventar "
-        "un enlace. Y no digas que mandaste algo si no escribiste su enlace."
+        "conversación dijiste que no podías o que no la tenías, fue un error: "
+        "mándalo ahora. No tiene que llamarse igual (mono y monito son lo mismo). "
+        "Solo si ninguno cubre lo que piden, di que esa foto no la tienes, sin "
+        "inventar un enlace. Y no digas que mandaste algo si no escribiste su "
+        f"enlace.{hay}"
     ]
 
 

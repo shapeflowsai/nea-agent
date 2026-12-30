@@ -30,6 +30,7 @@ from app.candados import (
     afirma_documento_enviado,
     afirma_foto_enviada,
     afirma_respuesta_enviada,
+    dice_no_tener_foto,
     enlaces,
     enlaces_ajenos,
     intenta_manipular,
@@ -47,7 +48,7 @@ from app.stall import (
 )
 from app.profile import resolve_profile
 from app.atencion_humana import nota_atencion_humana
-from app.prompt import build_system_prompt, zona_del_negocio
+from app.prompt import archivos_de_la_nube, build_system_prompt, zona_del_negocio
 from app.state import AppContext, BotMessage, InboundMessage, utcnow
 from app.tools import (
     ToolRuntime,
@@ -676,7 +677,7 @@ async def _responder(
     motivo = (
         _motivo_para_corregir(final_text, previos, puede_callar)
         or _motivo_saludo(final_text, saludo)
-        or _motivo_archivos(final_text, runtime, profile.nube_de_archivos)
+        or _motivo_archivos(final_text, runtime, profile)
         or _motivo_candado(final_text, runtime, conocido)
     )
     if motivo is not None:
@@ -1030,11 +1031,21 @@ def _foto_sin_enlace(texto: str | None, runtime: Any, nube: str | None) -> bool:
     return afirma_foto_enviada(texto)
 
 
-def _motivo_archivos(texto: str | None, runtime: Any, nube: str | None) -> str | None:
+def _motivo_archivos(texto: str | None, runtime: Any, profile: Any) -> str | None:
     """El CRM entrega como archivo los enlaces de `nube`: negarlo es falso, y
     darlo por mandado sin el enlace también. Sin `nube` no se revisa nada."""
+    nube = profile.nube_de_archivos
     if nube is None:
         return None
+    if dice_no_tener_foto(texto) and not enlaces(texto):
+        lista = archivos_de_la_nube(profile)
+        if lista:
+            return (
+                "decía que no tienes esa foto o video. Revisa los que sí tienes: "
+                f"{'; '.join(lista)}. Si uno cubre lo que pide, aunque no se llame "
+                "igual, escribe su enlace completo en tu mensaje y le llega el "
+                "archivo; si de verdad ninguno lo cubre, dilo con otras palabras"
+            )
     if niega_archivos(texto):
         return (
             "decía que no puedes mandar fotos, videos o archivos, y sí puedes. Si un "

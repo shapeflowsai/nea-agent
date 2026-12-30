@@ -8,10 +8,10 @@ import json
 import httpx
 import pytest
 
-from app.candados import afirma_foto_enviada, niega_archivos
+from app.candados import afirma_foto_enviada, dice_no_tener_foto, niega_archivos
 from app.llm import LlmReply
 from app.profile import BusinessProfile, ProfileProvider
-from app.prompt import build_system_prompt
+from app.prompt import archivos_de_la_nube, build_system_prompt
 from app.state import Conversation
 from app.turn import ACUSE_TRASPASO
 from tests.conftest import CRM_URL, despachar, mock_crm_basics
@@ -62,7 +62,7 @@ async def test_si_insiste_en_una_foto_que_no_sale_pasa_a_una_persona(ctx, client
 
 
 async def test_una_foto_que_no_existe_se_puede_decir(ctx, client, respx_mock):
-    honesta = "Esa foto no la tengo, pero te cuento cómo es."
+    honesta = "De eso solo te puedo contar cómo es."
     assert await _turno(ctx, client, respx_mock, KB + NOTA, honesta) == [honesta]
 
 
@@ -75,6 +75,39 @@ async def test_un_enlace_a_fin_de_linea_del_conocimiento_no_es_inventado(ctx, cl
     buena = f"Mira:\n{FOTO}"
     assert await _turno(ctx, client, respx_mock, kb, buena) == [buena]
     assert len(ctx.llm.calls) == 1
+
+
+# Como lo tiene el dueño: pregunta y respuesta, con el enlace a fin de línea.
+KB_REAL = f"P: foto del mono\nR: aqui tienes la foto del monito: {FOTO}"
+
+
+@pytest.mark.parametrize("negativa", ["No tengo la foto del monito. ¿Qué buscas?", "Esa foto no la tengo."])
+async def test_si_dice_que_no_la_tiene_se_le_ensena_la_lista(ctx, client, respx_mock, negativa):
+    buena = f"¡Aquí tienes la foto del monito!\n{FOTO}"
+    assert await _turno(ctx, client, respx_mock, KB_REAL + NOTA, negativa, buena) == [buena]
+    assert FOTO in ctx.llm.calls[-1]["messages"][-1]["content"]
+
+
+async def test_si_confirma_que_no_la_tiene_sale_igual(ctx, client, respx_mock):
+    segunda = "No tengo fotos de elefantes, solo la del monito."
+    assert await _turno(ctx, client, respx_mock, KB_REAL + NOTA, "No tengo esa foto.", segunda) == [segunda]
+
+
+def test_la_lista_lleva_cada_archivo_con_su_descripcion():
+    otra = FOTO.replace("Mono123", "Local9")
+    kb = f"{KB_REAL}\n\nFoto del local: {otra}\nMenú: https://otro.com/s/x\n\nSin enlaces" + NOTA
+    assert archivos_de_la_nube(BusinessProfile(kb_text=kb, instructions=f"Manda {FOTO}")) == [
+        f'"P: foto del mono R: aqui tienes la foto del monito": {FOTO}',
+        f'"Foto del local: Menú: https://otro.com/s/x": {otra}',
+    ]
+    dos = f"Mono: {FOTO}\nLocal: {otra}" + NOTA
+    assert archivos_de_la_nube(BusinessProfile(kb_text=dos)) == [f'"Mono": {FOTO}', f'"Local": {otra}']
+    assert archivos_de_la_nube(BusinessProfile(kb_text=KB_REAL)) == []
+
+
+def test_no_tener_una_cita_no_es_no_tener_una_foto():
+    assert not dice_no_tener_foto("No tengo horarios mañana. Mira la foto.")
+    assert dice_no_tener_foto("No tengo la foto del mono.")
 
 
 def test_el_prompt_lo_dice_fuera_del_conocimiento_y_solo_con_el_aviso():

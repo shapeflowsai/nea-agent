@@ -26,7 +26,8 @@ Qué cambia en cada versión de Nea y qué hacer al actualizar. Cada tag
   aviso del CRM no cambia nada.
 - **Los enlaces del conocimiento ya no se borran por «inventados».** Un enlace
   al final de una línea del conocimiento no se reconocía como propio: Nea se
-  corregía a sí misma y lo quitaba de la respuesta, así que la foto no salía.
+  corregía a sí misma y lo quitaba de la respuesta, así que la foto no salía. Y si
+  contesta «no tengo esa foto», primero se le enseña la lista de las que hay.
 
 ## 2.1.0 — 2026-12-22
 
