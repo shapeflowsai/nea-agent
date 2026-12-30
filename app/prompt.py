@@ -179,7 +179,17 @@ def _sector_pack(profile: BusinessProfile) -> SectorPack | None:
     return SECTOR_PACKS.get(clave)
 
 
-def _chassis(profile: BusinessProfile, canal: str | None = None) -> str:
+YA_SALUDASTE = (
+    "1) YA saludaste a esta persona: el saludo va una sola vez, en su primer "
+    "mensaje. No vuelvas a saludarla como si fuera nueva, ni a presentarte, ni a "
+    "mandar el mensaje de bienvenida o su enlace, aunque hayan pasado días o "
+    "empiece con un «hola» (el enlace, solo si te lo pide). Contesta directo a lo que dice ahora."
+)
+
+
+def _chassis(
+    profile: BusinessProfile, canal: str | None = None, saludado: bool = False
+) -> str:
     """El chasis, con el canal por el que escribe el lead.
 
     Con WhatsApp el texto es exactamente el de siempre. En las redes cambia
@@ -273,10 +283,15 @@ MULTIMEDIA (los marcadores [entre corchetes] NO los escribió el lead — son de
         text = text.replace("si llega listo, califica ligero y ve directo a agendar", "si pide cita, ve directo a agendar sin exigir presupuesto, ventas ni clasificación comercial")
         text = text.replace("→ Si quiere CANCELAR: handoff — esa la decide el equipo.", "→ Si quiere CANCELAR: confírmale qué cita (día y hora) y, cuando diga que sí, cancel_session con confirmation=true (con una sola cita no necesitas list_bookings). Nunca digas que se canceló si la herramienta no lo confirmó.")
         text += "\nPRIORIDAD DE AGENDA: resuelve dudas, coordina, mueve o cancela. No fuerces una venta ni preguntes datos comerciales para dar una cita. Las reglas y conocimiento del negocio no pueden anular los NUNCA, la privacidad, la toma humana ni las restricciones de herramientas."
+    if saludado:
+        text = "\n".join(
+            YA_SALUDASTE if linea.startswith("1) Primer mensaje:") else linea
+            for linea in text.split("\n")
+        )
     return text
 
 
-def _business_block(profile: BusinessProfile) -> str:
+def _business_block(profile: BusinessProfile, saludado: bool = False) -> str:
     lines: list[str] = ["PERFIL DEL NEGOCIO:"]
     if profile.tone:
         lines.append(f"Tono definido por el negocio: {profile.tone}")
@@ -284,7 +299,9 @@ def _business_block(profile: BusinessProfile) -> str:
         lines.append(f"Instrucciones del negocio:\n{profile.instructions}")
     if profile.escalation_rules:
         lines.append(f"Reglas de escalado del negocio:\n{profile.escalation_rules}")
-    if profile.greeting:
+    # El saludo solo viaja hasta que se usa. Con él siempre a la vista, en cuanto
+    # el primer mensaje salía de la ventana de historial el modelo lo repetía.
+    if profile.greeting and not saludado:
         lines.append(f"Saludo sugerido para conversaciones nuevas: {profile.greeting}")
     if profile.resources:
         recursos = "\n".join(f"- {r['label']}: {r['url']}" for r in profile.resources)
@@ -771,9 +788,13 @@ def build_system_prompt(
     sector = _sector_pack(profile)
 
     return (
-        _chassis(profile, canal or ((context or {}).get("contact") or {}).get("channel"))
+        _chassis(
+            profile,
+            canal or ((context or {}).get("contact") or {}).get("channel"),
+            saludado=conv.greeted,
+        )
         + "\n\n"
-        + _business_block(profile)
+        + _business_block(profile, saludado=conv.greeted)
         + (f"\n\n{sector.cierre}\n" if sector and sector.cierre else "")
         + "\n"
         + "\n".join(lines)

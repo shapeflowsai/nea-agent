@@ -669,8 +669,11 @@ async def _responder(
         final_text = ""
     conocido = _lo_que_vio(messages)
     visto_hasta = len(messages)
-    motivo = _motivo_para_corregir(final_text, previos, puede_callar) or _motivo_candado(
-        final_text, runtime, conocido
+    saludo = profile.greeting if conv.greeted else None
+    motivo = (
+        _motivo_para_corregir(final_text, previos, puede_callar)
+        or _motivo_saludo(final_text, saludo)
+        or _motivo_candado(final_text, runtime, conocido)
     )
     if motivo is not None:
         logger.warning("turno %s: la respuesta no sirve (%s) — pido otra", crm_conv_id, motivo)
@@ -689,6 +692,8 @@ async def _responder(
         puede_callar = puede_callar or runtime.handoff_reason is not None or runtime.booked or runtime.routed_out
         if puede_callar and _sin_palabras(final_text):
             final_text = ""
+        # Si insiste con el saludo, se le quita y sale el resto.
+        final_text = _sin_saludo(final_text, saludo)
         segundo = _motivo_para_corregir(final_text, previos, puede_callar)
         if segundo is None and final_text:
             # Un enlace que sigue sin estar en su información se quita; el
@@ -773,7 +778,11 @@ async def _responder(
         await _safe_handoff(ctx, crm_conv_id, runtime.handoff_reason, turno)
 
     # --- Fase + seguimiento -----------------------------------------------
-    updates: dict[str, Any] = {"greeted": True}
+    # Un primer turno que calló (un mensaje ilegible, un «ok») no saludó a nadie:
+    # el saludo sigue pendiente. Un envío en la cola de reintentos sí cuenta.
+    updates: dict[str, Any] = {
+        "greeted": conv.greeted or bool(final_text and final_text.strip())
+    }
     cerrada_en = utcnow()
     if cerrar_sin_rumbo:
         # Se marca aunque el envío haya fallado: la decisión de cerrar ya se
@@ -1100,6 +1109,33 @@ def _respuesta_invalida(texto: str | None, previos: list[str]) -> str | None:
     ):
         return "repetía palabra por palabra un mensaje que ya le enviaste"
     return None
+
+
+def _patron_saludo(saludo: str | None) -> re.Pattern[str] | None:
+    """El saludo del negocio tal como lo ve el lead, sin importar los espacios.
+
+    Uno corto («¡Hola!») no cuenta: puede abrir cualquier respuesta normal.
+    """
+    palabras = a_whatsapp(saludo or "").split()
+    if len(" ".join(palabras)) < REPETICION_MIN:
+        return None
+    return re.compile(r"\s+".join(re.escape(p) for p in palabras), re.IGNORECASE)
+
+
+def _motivo_saludo(texto: str | None, saludo: str | None) -> str | None:
+    """El saludo del negocio va una sola vez. `saludo` es None si aún no se usa."""
+    patron = _patron_saludo(saludo)
+    if patron is not None and texto and patron.search(a_whatsapp(texto)):
+        return "repetía el saludo inicial, que esta persona ya recibió"
+    return None
+
+
+def _sin_saludo(texto: str | None, saludo: str | None) -> str | None:
+    if _motivo_saludo(texto, saludo) is None:
+        return texto
+    patron = _patron_saludo(saludo)
+    assert patron is not None and texto is not None
+    return patron.sub("", a_whatsapp(texto)).strip()
 
 
 async def _tool_loop(
