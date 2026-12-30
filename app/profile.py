@@ -18,6 +18,7 @@ si nunca hubo uno, el fallback.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,12 @@ PROFILE_TTL_SECONDS = 300.0
 # Render canónico del CRM para un knowledge base sin entradas (parte del
 # contrato de GET /api/bot/profile): cuenta como "sin conocimiento".
 EMPTY_KB_SENTINEL = "(knowledge base vacío)"
+
+# La nota con la que el CRM avisa que convierte los enlaces de una nube en
+# fotos, videos o documentos de WhatsApp (spec 075 de Medicalflow_AI-crm,
+# `notaParaElAgente` en src/server/nextcloud/enlaces.ts). Es parte del
+# contrato: si allá cambia el principio de la frase, aquí deja de reconocerse.
+_NOTA_ARCHIVOS = re.compile(r"ARCHIVOS QUE PUEDES MANDAR: los enlaces de (\S+) ")
 
 
 @dataclass(frozen=True)
@@ -69,6 +76,14 @@ class BusinessProfile:
         """¿Está encendida esta herramienta? `escalar` siempre lo está: es la
         red de seguridad (quien pide una persona, la hostilidad)."""
         return self.tools is None or clave == "escalar" or clave in self.tools
+
+    @property
+    def nube_de_archivos(self) -> str | None:
+        """El sitio cuyos enlaces el CRM entrega como archivo, o `None` si no
+        lo hace: entonces Nea sigue sin poder mandar fotos, y así lo dice."""
+        # La nota va al final: si el dueño copió una igual más arriba, manda la del CRM.
+        notas = _NOTA_ARCHIVOS.findall(self.kb_text or "")
+        return notas[-1] if notas else None
 
     @property
     def has_knowledge(self) -> bool:

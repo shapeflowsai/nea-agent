@@ -439,6 +439,33 @@ def _lineas_documentos(context: dict | None) -> list[str]:
     ]
 
 
+def _lineas_archivos(profile: BusinessProfile) -> list[str]:
+    """Las fotos, videos y documentos que salen al escribir su enlace.
+
+    El CRM ya lo explica, pero al final del conocimiento, que aquí viaja como
+    DATOS y no como órdenes; el chasis decía lo contrario («no ofrezcas lo que
+    no puedes hacer con tus herramientas») y gpt-4o contestaba «no tengo la
+    opción de enviar imágenes» con el enlace de la foto a la vista. Dicho desde
+    el chasis y al final del prompt, pesa. Sin la nota del CRM no cambia nada.
+    """
+    nube = profile.nube_de_archivos
+    if nube is None:
+        return []
+    return [
+        "- SÍ PUEDES MANDAR FOTOS, VIDEOS Y DOCUMENTOS por aquí, aunque no sea "
+        f"una herramienta: son los enlaces de {nube} que aparecen en el "
+        "conocimiento o en las instrucciones del negocio. Para mandar uno, "
+        "escribe su enlace COMPLETO y sin cambiarlo dentro de tu respuesta: la "
+        "persona no ve el enlace, le llega el archivo. Si te piden una foto, un "
+        "video o un documento y uno de esos lo cubre, mándalo EN ESE MISMO "
+        "mensaje, sin preguntar antes si lo quiere. Nunca digas que no puedes "
+        "mandar imágenes ni ofrezcas «un enlace»; si más arriba en la "
+        "conversación dijiste que no podías, fue un error: mándalo ahora. Si "
+        "ninguno cubre lo que piden, di que esa foto no la tienes, sin inventar "
+        "un enlace. Y no digas que mandaste algo si no escribiste su enlace."
+    ]
+
+
 def _lineas_respuestas_rapidas(context: dict | None) -> list[str]:
     """vocerocrm-cloud 259 — las respuestas rápidas que el agente manda tal cual.
 
@@ -784,6 +811,7 @@ def build_system_prompt(
         )
 
     lines.extend(_booking_lines((context or {}).get("booking"), now))
+    lines.extend(_lineas_archivos(profile))
 
     sector = _sector_pack(profile)
 

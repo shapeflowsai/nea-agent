@@ -28,9 +28,12 @@ from app.candados import (
     MANIPULACION_ALERT,
     afirma_agendado,
     afirma_documento_enviado,
+    afirma_foto_enviada,
     afirma_respuesta_enviada,
+    enlaces,
     enlaces_ajenos,
     intenta_manipular,
+    niega_archivos,
     promete_traspaso,
     quitar_enlaces,
 )
@@ -673,6 +676,7 @@ async def _responder(
     motivo = (
         _motivo_para_corregir(final_text, previos, puede_callar)
         or _motivo_saludo(final_text, saludo)
+        or _motivo_archivos(final_text, runtime, profile.nube_de_archivos)
         or _motivo_candado(final_text, runtime, conocido)
     )
     if motivo is not None:
@@ -709,6 +713,8 @@ async def _responder(
                 segundo = "volvió a decir que mandó un documento que no mandó"
             elif _respuesta_no_enviada(final_text, runtime):
                 segundo = "volvió a decir que mandó los datos de una respuesta rápida que no salió"
+            elif _foto_sin_enlace(final_text, runtime, profile.nube_de_archivos):
+                segundo = "volvió a decir que mandó una foto o un video sin escribir su enlace"
         if segundo is not None:
             logger.error(
                 "turno %s: tampoco la segunda sirve (%s) — acuse y traspaso a una persona",
@@ -1011,6 +1017,36 @@ def _motivo_candado(texto: str | None, runtime: Any, conocido: str) -> str | Non
         return (
             f"traía un enlace que no está en tu información ({', '.join(ajenos)}). Usa "
             "solo enlaces que aparezcan tal cual en tu información, o no pongas ninguno"
+        )
+    return None
+
+
+def _foto_sin_enlace(texto: str | None, runtime: Any, nube: str | None) -> bool:
+    """Dice «aquí tienes la foto» y el mensaje no lleva ningún enlace: no llega nada."""
+    if nube is None or enlaces(texto):
+        return False
+    if getattr(runtime, "documentos_enviados", None) or getattr(runtime, "respuestas_enviadas", None):
+        return False
+    return afirma_foto_enviada(texto)
+
+
+def _motivo_archivos(texto: str | None, runtime: Any, nube: str | None) -> str | None:
+    """El CRM entrega como archivo los enlaces de `nube`: negarlo es falso, y
+    darlo por mandado sin el enlace también. Sin `nube` no se revisa nada."""
+    if nube is None:
+        return None
+    if niega_archivos(texto):
+        return (
+            "decía que no puedes mandar fotos, videos o archivos, y sí puedes. Si un "
+            f"enlace de {nube} de tu información cubre lo que pide, escríbelo completo "
+            "en tu mensaje y le llega el archivo; si ninguno lo cubre, di que ese no "
+            "lo tienes, no que no puedes mandarlo"
+        )
+    if _foto_sin_enlace(texto, runtime, nube):
+        return (
+            "decía que le mandas una foto o un video, pero no lleva su enlace y no le "
+            f"llegaría nada. Escribe completo el enlace de {nube} que lo cubre; si "
+            "ninguno lo cubre, di que no lo tienes"
         )
     return None
 

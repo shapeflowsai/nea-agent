@@ -18,6 +18,15 @@ Qué cambia en cada versión de Nea y qué hacer al actualizar. Cada tag
   ventana de historial Nea volvía a saludar. Ahora solo va hasta que se usa, y
   si el modelo lo repite se le pide otra respuesta. Reiniciar o eliminar la
   conversación en el CRM lo vuelve a activar.
+- **Nea ya no dice que no puede mandar fotos cuando sí puede.** Si el CRM
+  convierte los enlaces de tu nube en archivos (`NEXTCLOUD_URL`), lo avisa en
+  el conocimiento, pero Nea lo leía como un dato más y contestaba «no tengo la
+  opción de enviar imágenes». Ahora es una regla suya, y si aun así lo niega, o
+  dice «aquí tienes la foto» sin su enlace, se le pide otra respuesta. Sin ese
+  aviso del CRM no cambia nada.
+- **Los enlaces del conocimiento ya no se borran por «inventados».** Un enlace
+  al final de una línea del conocimiento no se reconocía como propio: Nea se
+  corregía a sí misma y lo quitaba de la respuesta, así que la foto no salía.
 
 ## 2.1.0 — 2026-12-22
 
